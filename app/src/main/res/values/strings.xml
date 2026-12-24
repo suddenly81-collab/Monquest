@@ -1,0 +1,43 @@
+<resources>
+    <string name="app_name">MonQuest</string>
+    <string name="title_subtitle">Das klassische Monster-Abenteuer</string>
+    <string name="title_continue">Spiel fortsetzen</string>
+    <string name="title_new_game">Neues Abenteuer</string>
+    <string name="title_local_save_notice">Lokaler Speicherstand auf diesem Gerät</string>
+
+    <string name="starter_heading">Wähle deinen Partner!</string>
+    <string name="starter_subheading">Welches Monster soll dich auf deiner Reise begleiten?</string>
+    <string name="starter_confirm">Los geht\'s mit %1$s!</string>
+
+    <string name="nav_world">Karte</string>
+    <string name="nav_team">Team</string>
+    <string name="nav_bag">Beutel</string>
+    <string name="nav_dex">MonDex</string>
+
+    <string name="action_interact">A</string>
+    <string name="action_fight">Kampf</string>
+    <string name="action_bag">Beutel</string>
+    <string name="action_team">Team</string>
+    <string name="action_run">Flucht</string>
+    <string name="action_back">Zurück</string>
+    <string name="action_buy">Kaufen</string>
+    <string name="action_close">Schließen</string>
+    <string name="action_heal">Heilen</string>
+    <string name="action_ok">OK</string>
+    <string name="action_set_lead">Anführen</string>
+    <string name="action_use">Einsetzen</string>
+    <string name="action_switch">Tauschen</string>
+    <string name="action_restart">Neu starten</string>
+
+    <string name="cd_dpad_up">Nach oben laufen</string>
+    <string name="cd_dpad_down">Nach unten laufen</string>
+    <string name="cd_dpad_left">Nach links laufen</string>
+    <string name="cd_dpad_right">Nach rechts laufen</string>
+    <string name="cd_action_interact">Interagieren</string>
+    <string name="cd_toggle_sound">Ton umschalten</string>
+    <string name="cd_title_hero">MonQuest Abenteuerlandschaft</string>
+    <string name="cd_battle_meadow">Kampfwiese</string>
+    <string name="cd_battle_arena">Arenastadion</string>
+    <string name="cd_starter_trio">Die drei Starter-Monster Flammfuchs, Aquakroet und Blattgecko</string>
+    <string name="cd_reset_game">Neues Spiel starten</string>
+</resources>

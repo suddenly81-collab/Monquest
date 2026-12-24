@@ -1,0 +1,6 @@
+{
+  "name": "MonQuest",
+  "description": "Klassisches Monster-Fang- und Kampf-RPG mit Weltkarte, hohem Gras, rundenbasierten Kämpfen, Arenaleiter, MonDex und Cloud-Speicherstand.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
