@@ -171,6 +171,27 @@ data class ItemDef(
     val description: String
 )
 
+enum class StoreProductKind {
+    COINS,
+    MASTER_BALL_PACK,
+    VIP_PASS,
+    SHINY_CHARM,
+    EXP_BOOSTER,
+    STARTER_BUNDLE
+}
+
+data class StoreProductDef(
+    val productId: String,
+    val title: String,
+    val subtitle: String,
+    val fallbackPriceEur: String,
+    val kind: StoreProductKind,
+    val isConsumable: Boolean,
+    val coinAmount: Int = 0,
+    val badgeLabel: String? = null,
+    val accentColor: Color
+)
+
 data class MonsterInstance(
     val uid: Long,
     val speciesId: String,
@@ -343,7 +364,14 @@ data class PlayerSaveState(
     val soundEnabled: Boolean = true,
     val seenSpecies: Set<String> = emptySet(),
     val caughtSpecies: Set<String> = emptySet(),
-    val defeatedTrainers: Set<String> = emptySet()
+    val defeatedTrainers: Set<String> = emptySet(),
+    val vipPassOwned: Boolean = false,
+    val shinyCharmOwned: Boolean = false,
+    val expBoosterOwned: Boolean = false,
+    val starterBundleClaimed: Boolean = false,
+    val lastDailyBonusDay: Long = 0L,
+    val dailyStreak: Int = 0,
+    val processedPurchaseTokens: Set<String> = emptySet()
 ) {
     val badgeCount: Int
         get() {
@@ -391,7 +419,11 @@ data class GameUiState(
     val toastMessage: String? = null,
     val healPulseCounter: Int = 0,
     val followerX: Int = 8,
-    val followerY: Int = 20
+    val followerY: Int = 20,
+    val billingConnected: Boolean = false,
+    val billingStatusText: String = "Google Play wird geprüft…",
+    val storePrices: Map<String, String> = emptyMap(),
+    val pendingStoreInfo: StoreProductDef? = null
 ) {
     val team: List<MonsterInstance>
         get() = monsters.filter { it.slotIndex in 0 until MAX_TEAM_SIZE }.sortedBy { it.slotIndex }

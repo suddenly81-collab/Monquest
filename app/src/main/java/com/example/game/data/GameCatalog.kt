@@ -10,6 +10,8 @@ import com.example.game.model.MoveDef
 import com.example.game.model.SpeciesDef
 import com.example.game.model.StatBuff
 import com.example.game.model.StatusCondition
+import com.example.game.model.StoreProductDef
+import com.example.game.model.StoreProductKind
 import com.example.game.model.TileType
 import com.example.game.model.TrainerDef
 import com.example.game.model.TravelDestination
@@ -519,7 +521,7 @@ object GameCatalog {
     val items: List<ItemDef> = listOf(
         ItemDef("fangball", "Fangball", ItemCategory.BALL, 0, 80, 1.0f, "Solider Fangball für wilde Monster."),
         ItemDef("superball", "Superball", ItemCategory.BALL, 0, 180, 1.65f, "Starke Fangquote für seltene Monster."),
-        ItemDef("meisterball", "Meisterball", ItemCategory.BALL, 0, 650, 9.0f, "Legendärer Ball – fängt jedes Monster sofort!"),
+        ItemDef("meisterball", "Meisterball", ItemCategory.BALL, 0, 10000, 9.0f, "Legendärer Ball – fängt jedes Monster sofort! Nicht gratis erhältlich."),
         ItemDef("trank", "Trank", ItemCategory.HEAL, 35, 100, description = "Heilt 35 KP eines Monsters."),
         ItemDef("supertrank", "Supertrank", ItemCategory.HEAL, 85, 220, description = "Heilt 85 KP eines Monsters."),
         ItemDef("hypertrank", "Hypertrank", ItemCategory.HEAL, 200, 380, description = "Heilt 200 KP eines starken Monsters."),
@@ -527,11 +529,99 @@ object GameCatalog {
         ItemDef("hyperheiler", "Hyperheiler", ItemCategory.STATUS_HEAL, 0, 140, description = "Heilt Verbrennung, Paralyse, Gift & Schlaf."),
         ItemDef("topaether", "Top-Äther", ItemCategory.PP_RESTORE, 0, 200, description = "Stellt alle Attacken-AP eines Monsters wieder her."),
         ItemDef("sonderbonbon", "Sonderbonbon", ItemCategory.LEVEL_UP, 1, 420, description = "Steigert das Level eines Monsters sofort um +1!"),
+        ItemDef("goldbonbon", "Goldbonbon", ItemCategory.LEVEL_UP, 3, 1500, description = "Steigert das Level eines Monsters sofort um +3!"),
         ItemDef("schutz", "Schutz", ItemCategory.REPEL, 35, 120, description = "Hält wilde Monster 35 Schritte fern."),
         ItemDef("fluchtseil", "Fluchtseil", ItemCategory.ESCAPE, 0, 150, description = "Teleportiert dich sofort zurück nach Grünwald.")
     )
 
     val itemsById: Map<String, ItemDef> = items.associateBy { it.id }
+
+    // Real-money Google Play Billing product catalog (configure these exact Product IDs in Google Play Console).
+    val storeProducts: List<StoreProductDef> = listOf(
+        StoreProductDef(
+            productId = "monquest_coins_2500",
+            title = "Münz-Beutel",
+            subtitle = "+2.500 Münzen sofort für Markt & Heilung.",
+            fallbackPriceEur = "0,99 €",
+            kind = StoreProductKind.COINS,
+            isConsumable = true,
+            coinAmount = 2500,
+            accentColor = Color(0xFFF9A825)
+        ),
+        StoreProductDef(
+            productId = "monquest_coins_10000",
+            title = "Meister-Tresor",
+            subtitle = "+10.000 Münzen – reicht direkt für 1× Meisterball!",
+            fallbackPriceEur = "2,99 €",
+            kind = StoreProductKind.COINS,
+            isConsumable = true,
+            coinAmount = 10000,
+            badgeLabel = "BELIEBT",
+            accentColor = Color(0xFFFF8F00)
+        ),
+        StoreProductDef(
+            productId = "monquest_coins_35000",
+            title = "Königs-Schatz",
+            subtitle = "+35.000 Münzen – für 3 Meisterbälle + Luxus-Vorrat!",
+            fallbackPriceEur = "7,99 €",
+            kind = StoreProductKind.COINS,
+            isConsumable = true,
+            coinAmount = 35000,
+            badgeLabel = "+40% BONUS",
+            accentColor = Color(0xFFD84315)
+        ),
+        StoreProductDef(
+            productId = "monquest_master_bundle",
+            title = "Meisterball-Bundle",
+            subtitle = "3× Meisterball, 5× Hypertrank & 3× Sonderbonbon.",
+            fallbackPriceEur = "4,99 €",
+            kind = StoreProductKind.MASTER_BALL_PACK,
+            isConsumable = true,
+            badgeLabel = "SPAR-PAKET",
+            accentColor = Color(0xFF8E24AA)
+        ),
+        StoreProductDef(
+            productId = "monquest_vip_pass",
+            title = "VIP-Trainer-Pass",
+            subtitle = "Dauerhaft +100 % Münzen, +50 % EP & überall heilen!",
+            fallbackPriceEur = "6,99 €",
+            kind = StoreProductKind.VIP_PASS,
+            isConsumable = false,
+            badgeLabel = "EINMALIG",
+            accentColor = Color(0xFF6A1B9A)
+        ),
+        StoreProductDef(
+            productId = "monquest_shiny_charm",
+            title = "Shiny-Amulett",
+            subtitle = "Dauerhaft 3× höhere Shiny-Chance auf dem ganzen Kontinent!",
+            fallbackPriceEur = "3,99 €",
+            kind = StoreProductKind.SHINY_CHARM,
+            isConsumable = false,
+            badgeLabel = "SELTEN",
+            accentColor = Color(0xFF00ACC1)
+        ),
+        StoreProductDef(
+            productId = "monquest_exp_booster",
+            title = "EP-Teiler Pro",
+            subtitle = "Dauerhaft +50 % extra EP für dein ganzes 12er-Team!",
+            fallbackPriceEur = "2,49 €",
+            kind = StoreProductKind.EXP_BOOSTER,
+            isConsumable = false,
+            accentColor = Color(0xFF2E7D32)
+        ),
+        StoreProductDef(
+            productId = "monquest_starter_pack",
+            title = "Drachen-Starterpaket",
+            subtitle = "Glumanda (Lv. 15) + 8× Superball + 2× Goldbonbon!",
+            fallbackPriceEur = "1,99 €",
+            kind = StoreProductKind.STARTER_BUNDLE,
+            isConsumable = false,
+            badgeLabel = "NUR 1×",
+            accentColor = Color(0xFFC62828)
+        )
+    )
+
+    val storeProductsById: Map<String, StoreProductDef> = storeProducts.associateBy { it.productId }
 
     val trainers: List<TrainerDef> = listOf(
         TrainerDef(

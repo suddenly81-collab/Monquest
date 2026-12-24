@@ -71,6 +71,8 @@ import com.example.game.model.ItemCategory
 import com.example.game.model.MAX_TEAM_SIZE
 import com.example.game.model.MonType
 import com.example.game.model.MonsterInstance
+import com.example.game.model.PlayerSaveState
+import com.example.game.model.StoreProductDef
 import com.example.game.ui.components.CaptureBallIcon
 import com.example.game.ui.components.CreatureSprite
 import com.example.game.ui.components.HpBar
@@ -439,13 +441,21 @@ fun BagScreen(
     coins: Int,
     bag: Map<String, Int>,
     team: List<MonsterInstance>,
+    save: PlayerSaveState,
+    billingConnected: Boolean,
+    billingStatusText: String,
+    storePrices: Map<String, String>,
+    initialTab: String = "ALL",
     onBuyItem: (String) -> Unit,
     onUseItemOnMonster: (String, Long) -> Unit,
     onUseWorldItem: (String) -> Unit,
+    onBuyStoreProduct: (StoreProductDef) -> Unit,
+    onClaimDailyBonus: () -> Unit,
+    onRestorePurchases: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedItemForUse by remember { mutableStateOf<String?>(null) }
-    var bagTab by remember { mutableStateOf("ALL") }
+    var bagTab by remember(initialTab) { mutableStateOf(initialTab) }
     val filteredItems = remember(bagTab) {
         when (bagTab) {
             "BALL" -> GameCatalog.items.filter { it.category == ItemCategory.BALL }
@@ -479,7 +489,11 @@ fun BagScreen(
             )
             Surface(
                 color = MaterialTheme.colorScheme.tertiaryContainer,
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable { bagTab = "PREMIUM" }
+                    .testTag("bag_coin_pill")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -492,6 +506,7 @@ fun BagScreen(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
                     )
+                    Icon(Icons.Rounded.Add, contentDescription = "Münzen holen", tint = Color(0xFFB26A00), modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -501,16 +516,54 @@ fun BagScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            listOf("ALL" to "Alle", "BALL" to "Bälle", "HEAL" to "Heilung", "SPECIAL" to "Spezial").forEach { (id, label) ->
+            listOf(
+                "ALL" to "Alle",
+                "BALL" to "Bälle",
+                "HEAL" to "Heilung",
+                "SPECIAL" to "Spezial",
+                "PREMIUM" to "Premium ★"
+            ).forEach { (id, label) ->
+                val isPremium = id == "PREMIUM"
                 FilterChip(
                     selected = bagTab == id,
                     onClick = { bagTab = id },
-                    label = { Text(label) },
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    label = {
+                        Text(
+                            text = label,
+                            fontWeight = if (isPremium) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    colors = if (isPremium) {
+                        FilterChipDefaults.filterChipColors(
+                            containerColor = MonGoldBright.copy(alpha = 0.22f),
+                            labelColor = Color(0xFF7C4A00),
+                            selectedContainerColor = MonGoldBright,
+                            selectedLabelColor = Color(0xFF2B1B00)
+                        )
+                    } else {
+                        FilterChipDefaults.filterChipColors()
+                    },
+                    border = if (isPremium) BorderStroke(1.2.dp, Color(0xFFD49000)) else FilterChipDefaults.filterChipBorder(enabled = true, selected = bagTab == id),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("bag_tab_$id")
                 )
             }
         }
         Spacer(Modifier.height(8.dp))
+
+        if (bagTab == "PREMIUM") {
+            PremiumShopSection(
+                save = save,
+                billingConnected = billingConnected,
+                billingStatusText = billingStatusText,
+                storePrices = storePrices,
+                onBuyProduct = onBuyStoreProduct,
+                onClaimDailyBonus = onClaimDailyBonus,
+                onRestorePurchases = onRestorePurchases
+            )
+            return@Column
+        }
 
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(10.dp),

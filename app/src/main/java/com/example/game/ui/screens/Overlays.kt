@@ -82,6 +82,7 @@ fun MonQuestOverlayHost(
     monsters: List<MonsterInstance>,
     bag: Map<String, Int>,
     onBuyItem: (String) -> Unit,
+    onOpenPremiumShop: () -> Unit,
     onTravelTo: (String) -> Unit,
     onRenameMonster: (Long, String) -> Unit,
     onReleaseMonster: (Long) -> Unit,
@@ -132,6 +133,25 @@ fun MonQuestOverlayHost(
                             .heightIn(max = 380.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onOpenPremiumShop()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MonGoldBright,
+                                contentColor = Color(0xFF2B1B00)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("shop_open_premium_button")
+                        ) {
+                            Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Münzen, VIP & Premium-Shop", fontWeight = FontWeight.Bold)
+                        }
                         GameCatalog.items.forEach { item ->
                             val owned = bag[item.id] ?: 0
                             Surface(

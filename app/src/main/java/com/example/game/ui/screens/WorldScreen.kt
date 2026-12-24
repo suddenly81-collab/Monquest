@@ -46,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -109,6 +110,7 @@ fun WorldScreen(
     onInteract: () -> Unit,
     onTapTile: (Int, Int) -> Unit,
     onOpenMap: () -> Unit,
+    onOpenShop: () -> Unit,
     onToggleSound: () -> Unit,
     onResetGame: () -> Unit,
     modifier: Modifier = Modifier
@@ -427,22 +429,47 @@ fun WorldScreen(
 
             Spacer(Modifier.height(6.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HudStatPill(
-                    label = "${save.coins}",
-                    icon = {
-                        Icon(
-                            Icons.Rounded.MonetizationOn,
-                            contentDescription = null,
-                            tint = MonGoldBright,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onOpenShop() }
+                        .testTag("world_coin_shop_pill")
+                ) {
+                    HudStatPill(
+                        label = "${save.coins} +",
+                        icon = {
+                            Icon(
+                                Icons.Rounded.MonetizationOn,
+                                contentDescription = "Premium-Shop öffnen",
+                                tint = MonGoldBright,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+                }
                 HudStatPill(
                     label = "$ballCount",
                     icon = { CaptureBallIcon(modifier = Modifier.size(15.dp)) }
                 )
+                if (save.vipPassOwned) {
+                    HudStatPill(
+                        label = "VIP",
+                        icon = {
+                            Icon(
+                                Icons.Rounded.Star,
+                                contentDescription = "VIP-Pass aktiv",
+                                tint = MonGoldBright,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    )
+                }
                 if (save.repelSteps > 0) {
                     HudStatPill(
                         label = "SCHUTZ ${save.repelSteps}",

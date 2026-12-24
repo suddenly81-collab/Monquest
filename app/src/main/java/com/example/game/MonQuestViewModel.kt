@@ -1,10 +1,12 @@
 package com.example.game
 
+import android.app.Activity
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.audio.RetroSoundPlayer
 import com.example.game.battle.BattleEngine
+import com.example.game.billing.BillingManager
 import com.example.game.data.GameCatalog
 import com.example.game.data.local.GameRepository
 import com.example.game.data.local.MonQuestDatabase
@@ -23,6 +25,8 @@ import com.example.game.model.PlayerSaveState
 import com.example.game.model.SpeciesDef
 import com.example.game.model.StatBuff
 import com.example.game.model.StatusCondition
+import com.example.game.model.StoreProductDef
+import com.example.game.model.StoreProductKind
 import com.example.game.model.TileType
 import com.example.game.model.TrainerDef
 import com.example.game.model.UiOverlay
@@ -52,7 +56,31 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
     private var hasHydratedSave = false
     private val saveMutex = Mutex()
 
+    private val billingManager = BillingManager(
+        context = application,
+        onPurchaseGranted = { productId, token -> grantVerifiedPurchase(productId, token) },
+        onStatusMessage = { msg -> showToast(msg) }
+    )
+
     init {
+        billingManager.startConnection()
+        viewModelScope.launch {
+            combine(
+                billingManager.isConnected,
+                billingManager.statusText,
+                billingManager.livePrices
+            ) { connected, status, prices ->
+                Triple(connected, status, prices)
+            }.collect { (connected, status, prices) ->
+                _uiState.update {
+                    it.copy(
+                        billingConnected = connected,
+                        billingStatusText = status,
+                        storePrices = prices
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             combine(
                 repository.playerState,
@@ -102,6 +130,7 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         super.onCleared()
+        billingManager.endConnection()
         sound.release()
     }
 
@@ -128,19 +157,26 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
         val starterId = _uiState.value.selectedStarterId
         sound.playCaught()
         viewModelScope.launch {
+            val prev = _uiState.value.save
             repository.startNewGame(starterId)
             stepsSinceEncounter = 0
             val starterName = GameCatalog.species[starterId]?.name ?: starterId
+            // Preserve permanent real-money unlocks across new adventures!
             val freshSave = PlayerSaveState(
                 started = true,
                 mapX = 8,
                 mapY = 19,
                 facing = Direction.UP,
                 coins = 500,
-                soundEnabled = _uiState.value.save.soundEnabled,
+                soundEnabled = prev.soundEnabled,
                 seenSpecies = setOf(starterId),
-                caughtSpecies = setOf(starterId)
+                caughtSpecies = setOf(starterId),
+                vipPassOwned = prev.vipPassOwned,
+                shinyCharmOwned = prev.shinyCharmOwned,
+                expBoosterOwned = prev.expBoosterOwned,
+                processedPurchaseTokens = prev.processedPurchaseTokens
             )
+            repository.savePlayerState(freshSave)
             _uiState.update {
                 it.copy(
                     screen = AppScreen.WORLD,
@@ -755,9 +791,17 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
                     showToast("${target.displayName} ist bereits auf Level ${GameCatalog.MAX_LEVEL}!")
                     return
                 }
-                val evo = BattleEngine.applyOneLevelUp(target)
-                updatedMon = evo.updated
-                toastText = evo.evolutionMessage ?: "${updatedMon.displayName} erreicht Level ${updatedMon.level}!"
+                var cur = target
+                var evoMsg: String? = null
+                repeat(item.value.coerceAtLeast(1)) {
+                    if (cur.level < GameCatalog.MAX_LEVEL) {
+                        val evo = BattleEngine.applyOneLevelUp(cur)
+                        cur = evo.updated
+                        if (evo.evolutionMessage != null) evoMsg = evo.evolutionMessage
+                    }
+                }
+                updatedMon = cur
+                toastText = evoMsg ?: "${updatedMon.displayName} erreicht Level ${updatedMon.level}!"
                 sound.playVictory()
             }
             ItemCategory.REPEL, ItemCategory.ESCAPE -> {
@@ -791,7 +835,8 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val (species, level) = GameCatalog.pickWildEncounter(mapX, mapY)
-        val shiny = Random.nextInt(35) == 0 // Exciting discoverable shiny odds
+        val shinyOdds = if (state.save.shinyCharmOwned) 12 else 35 // 3× mit Shiny-Amulett!
+        val shiny = Random.nextInt(shinyOdds) == 0
         val enemy = buildWildMonster(species, level, isShiny = shiny)
         val seenSave = state.save.copy(seenSpecies = state.save.seenSpecies + species.id)
         val weather = GameCatalog.weatherAt(mapX, mapY)
@@ -829,7 +874,8 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val species = GameCatalog.species[speciesId] ?: return
-        val shiny = Random.nextInt(28) == 0
+        val shinyOdds = if (state.save.shinyCharmOwned) 10 else 28
+        val shiny = Random.nextInt(shinyOdds) == 0
         val enemy = buildWildMonster(species, level, isShiny = shiny)
         val seenSave = state.save.copy(seenSpecies = state.save.seenSpecies + species.id)
         val weather = GameCatalog.weatherAt(state.save.mapX, state.save.mapY)
@@ -1369,9 +1415,13 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
         val enemy = battle.enemy
         val activeMon = state.monsters.firstOrNull { it.uid == battle.playerUid } ?: return
 
-        val xpGain = (enemy.level * if (battle.isWild) 30 else 44)
-        val shareXp = (xpGain * 0.35f).toInt().coerceAtLeast(8)
-        val coinGain = enemy.level * 24
+        val xpMultiplier = (if (state.save.vipPassOwned) 1.5f else 1.0f) *
+            (if (state.save.expBoosterOwned) 1.5f else 1.0f)
+        val baseXp = enemy.level * if (battle.isWild) 30 else 44
+        val xpGain = (baseXp * xpMultiplier).toInt()
+        val shareXp = (xpGain * (if (state.save.expBoosterOwned) 0.50f else 0.35f)).toInt().coerceAtLeast(8)
+        val coinMultiplier = if (state.save.vipPassOwned) 2.0f else 1.0f
+        val coinGain = (enemy.level * 24 * coinMultiplier).toInt()
 
         val mainEvo = BattleEngine.applyXpAndEvolution(activeMon, xpGain)
         var evolvedBanner = mainEvo.evolutionMessage
@@ -1432,7 +1482,8 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
         }
 
         var updatedSave = _uiState.value.save
-        val totalCoins = if (battle.isWild) coinGain else (battle.trainer?.rewardCoins ?: coinGain)
+        val baseCoins = if (battle.isWild) coinGain else (battle.trainer?.rewardCoins ?: coinGain)
+        val totalCoins = if (!battle.isWild && updatedSave.vipPassOwned) baseCoins * 2 else baseCoins
         updatedSave = updatedSave.copy(coins = updatedSave.coins + totalCoins)
 
         val endMessage = if (battle.isWild) {
@@ -1614,23 +1665,31 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
                         showToast("${active.displayName} ist bereits auf Level ${GameCatalog.MAX_LEVEL}!")
                         return@launch
                     }
-                    val evo = BattleEngine.applyOneLevelUp(active)
+                    var cur = active
+                    var evoMsg: String? = null
+                    repeat(item.value.coerceAtLeast(1)) {
+                        if (cur.level < GameCatalog.MAX_LEVEL) {
+                            val step = BattleEngine.applyOneLevelUp(cur)
+                            cur = step.updated
+                            if (step.evolutionMessage != null) evoMsg = step.evolutionMessage
+                        }
+                    }
                     val newQty = qty - 1
                     sound.playVictory()
                     _uiState.update {
                         it.copy(
-                            monsters = it.monsters.map { m -> if (m.uid == evo.updated.uid) evo.updated else m },
+                            monsters = it.monsters.map { m -> if (m.uid == cur.uid) cur else m },
                             bag = it.bag + (itemId to newQty),
                             battle = it.battle?.copy(
                                 isBusy = true,
                                 menu = BattleMenu.ROOT,
                                 animEvent = BattleAnimEvent.LEVEL_UP,
-                                evolvedBanner = evo.evolutionMessage,
-                                message = evo.evolutionMessage ?: "${evo.updated.displayName} erreicht Level ${evo.updated.level}!"
+                                evolvedBanner = evoMsg,
+                                message = evoMsg ?: "${cur.displayName} erreicht Level ${cur.level}!"
                             )
                         )
                     }
-                    repository.saveMonster(evo.updated)
+                    repository.saveMonster(cur)
                     repository.setBagQuantity(itemId, newQty)
                     delay(850)
                     _uiState.update { it.copy(battle = it.battle?.copy(isBusy = false, animEvent = BattleAnimEvent.NONE)) }
@@ -1835,6 +1894,189 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
                     battle = null,
                     overlay = if (defeatedChampion) UiOverlay.HallOfFame else null
                 )
+            }
+        }
+    }
+
+    fun claimDailyBonus() {
+        val state = _uiState.value
+        val today = System.currentTimeMillis() / 86_400_000L
+        if (state.save.lastDailyBonusDay == today) {
+            showToast("Du hast deinen Tagesbonus heute schon abgeholt!")
+            return
+        }
+        val isConsecutive = state.save.lastDailyBonusDay == today - 1L
+        val newStreak = if (isConsecutive) state.save.dailyStreak + 1 else 1
+        val rewardCoins = when {
+            newStreak >= 7 -> 1500
+            newStreak >= 5 -> 1000
+            newStreak >= 3 -> 650
+            newStreak == 2 -> 400
+            else -> 250
+        }
+        val bonusCandy = if (newStreak % 5 == 0) 1 else 0
+        val newBag = if (bonusCandy > 0) {
+            state.bag + ("sonderbonbon" to ((state.bag["sonderbonbon"] ?: 0) + bonusCandy))
+        } else state.bag
+        val updatedSave = state.save.copy(
+            coins = state.save.coins + rewardCoins,
+            lastDailyBonusDay = today,
+            dailyStreak = newStreak
+        )
+        sound.playVictory()
+        _uiState.update {
+            it.copy(
+                save = updatedSave,
+                bag = newBag,
+                overlay = UiOverlay.Dialog(
+                    title = "Tagesbonus (Tag $newStreak)!",
+                    message = buildString {
+                        append("+$rewardCoins Münzen gutgeschrieben!")
+                        if (bonusCandy > 0) append("\nStreak-Bonus: +$bonusCandy× Sonderbonbon!")
+                        append("\nTipp: Bei 10.000 Münzen wartet der legendäre Meisterball im Markt.")
+                    }
+                )
+            )
+        }
+        viewModelScope.launch {
+            repository.savePlayerState(updatedSave)
+            if (bonusCandy > 0) {
+                repository.setBagQuantity("sonderbonbon", newBag["sonderbonbon"] ?: 1)
+            }
+        }
+    }
+
+    fun buyStoreProduct(activity: Activity?, product: StoreProductDef) {
+        val state = _uiState.value
+        if (product.kind == StoreProductKind.VIP_PASS && state.save.vipPassOwned) {
+            showToast("VIP-Trainer-Pass ist bereits aktiv!")
+            return
+        }
+        if (product.kind == StoreProductKind.SHINY_CHARM && state.save.shinyCharmOwned) {
+            showToast("Shiny-Amulett ist bereits aktiv!")
+            return
+        }
+        if (product.kind == StoreProductKind.EXP_BOOSTER && state.save.expBoosterOwned) {
+            showToast("EP-Teiler Pro ist bereits aktiv!")
+            return
+        }
+        if (product.kind == StoreProductKind.STARTER_BUNDLE && state.save.starterBundleClaimed) {
+            showToast("Drachen-Starterpaket wurde bereits abgeholt!")
+            return
+        }
+
+        val launched = if (activity != null) billingManager.launchPurchase(activity, product.productId) else false
+        if (!launched) {
+            sound.playSelect()
+            _uiState.update {
+                it.copy(
+                    overlay = UiOverlay.Dialog(
+                        title = "Google Play Einrichtung",
+                        message = "„${product.title}“ (${product.fallbackPriceEur}) wurde noch nicht über Google Play abgebucht.\n\n" +
+                            "Damit du hier echtes Geld verdienst:\n" +
+                            "1. Lade das App-Bundle (.aab) in deine Google Play Console hoch.\n" +
+                            "2. Lege das In-App-Produkt mit der ID „${product.productId}“ an.\n" +
+                            "3. Danach startet hier automatisch die echte Google-Play-Bezahlung!"
+                    )
+                )
+            }
+        }
+    }
+
+    fun restoreStorePurchases() {
+        billingManager.restorePurchases()
+        showToast("Google-Play-Käufe werden geprüft…")
+    }
+
+    private fun grantVerifiedPurchase(productId: String, purchaseToken: String) {
+        val def = GameCatalog.storeProductsById[productId] ?: return
+        val state = _uiState.value
+        if (def.isConsumable && state.save.processedPurchaseTokens.contains(purchaseToken)) {
+            return
+        }
+
+        sound.playVictory()
+        var updatedSave = state.save.copy(
+            processedPurchaseTokens = state.save.processedPurchaseTokens + purchaseToken
+        )
+        var updatedBag = state.bag
+        val bagChanges = mutableListOf<Pair<String, Int>>()
+        var newMonsterToSave: MonsterInstance? = null
+
+        when (def.kind) {
+            StoreProductKind.COINS -> {
+                updatedSave = updatedSave.copy(coins = updatedSave.coins + def.coinAmount)
+            }
+            StoreProductKind.MASTER_BALL_PACK -> {
+                val mb = (updatedBag["meisterball"] ?: 0) + 3
+                val hp = (updatedBag["hypertrank"] ?: 0) + 5
+                val sb = (updatedBag["sonderbonbon"] ?: 0) + 3
+                bagChanges += listOf("meisterball" to mb, "hypertrank" to hp, "sonderbonbon" to sb)
+                updatedBag = updatedBag + bagChanges.toMap()
+            }
+            StoreProductKind.VIP_PASS -> {
+                updatedSave = updatedSave.copy(vipPassOwned = true)
+            }
+            StoreProductKind.SHINY_CHARM -> {
+                updatedSave = updatedSave.copy(shinyCharmOwned = true)
+            }
+            StoreProductKind.EXP_BOOSTER -> {
+                updatedSave = updatedSave.copy(expBoosterOwned = true)
+            }
+            StoreProductKind.STARTER_BUNDLE -> {
+                if (!updatedSave.starterBundleClaimed) {
+                    updatedSave = updatedSave.copy(
+                        starterBundleClaimed = true,
+                        caughtSpecies = updatedSave.caughtSpecies + "glumanda",
+                        seenSpecies = updatedSave.seenSpecies + "glumanda"
+                    )
+                    val sup = (updatedBag["superball"] ?: 0) + 8
+                    val gb = (updatedBag["goldbonbon"] ?: 0) + 2
+                    bagChanges += listOf("superball" to sup, "goldbonbon" to gb)
+                    updatedBag = updatedBag + bagChanges.toMap()
+                    val sp = GameCatalog.species["glumanda"]
+                    if (sp != null) {
+                        val freeSlot = (0 until MAX_TEAM_SIZE).firstOrNull { slot -> state.monsters.none { it.slotIndex == slot } }
+                            ?: maxOf(MAX_TEAM_SIZE, (state.monsters.maxOfOrNull { it.slotIndex } ?: 0) + 1)
+                        val stats = GameCatalog.calculateStats(sp, 15, evolved = false)
+                        newMonsterToSave = MonsterInstance(
+                            uid = 0L,
+                            speciesId = sp.id,
+                            name = sp.name,
+                            evolved = false,
+                            type = sp.type,
+                            level = 15,
+                            xp = 0,
+                            currentHp = stats.maxHp,
+                            maxHp = stats.maxHp,
+                            attack = stats.atk,
+                            defense = stats.def,
+                            speed = stats.spd,
+                            slotIndex = freeSlot,
+                            movePp = BattleEngine.fullPpMapFor(sp.id),
+                            friendship = 90
+                        )
+                    }
+                }
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                save = updatedSave,
+                bag = updatedBag,
+                overlay = UiOverlay.Dialog(
+                    title = "Vielen Dank!",
+                    message = "„${def.title}“ wurde freigeschaltet!"
+                )
+            )
+        }
+        viewModelScope.launch {
+            repository.savePlayerState(updatedSave)
+            bagChanges.forEach { (id, qty) -> repository.setBagQuantity(id, qty) }
+            newMonsterToSave?.let { m ->
+                val uid = repository.saveMonster(m)
+                _uiState.update { cur -> cur.copy(monsters = cur.monsters + m.copy(uid = uid)) }
             }
         }
     }

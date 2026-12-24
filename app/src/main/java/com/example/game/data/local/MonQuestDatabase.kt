@@ -44,7 +44,14 @@ data class GameStateEntity(
     val soundEnabled: Boolean = true,
     val seenSpeciesCsv: String = "",
     val caughtSpeciesCsv: String = "",
-    val defeatedTrainersCsv: String = ""
+    val defeatedTrainersCsv: String = "",
+    val vipPassOwned: Boolean = false,
+    val shinyCharmOwned: Boolean = false,
+    val expBoosterOwned: Boolean = false,
+    val starterBundleClaimed: Boolean = false,
+    val lastDailyBonusDay: Long = 0L,
+    val dailyStreak: Int = 0,
+    val processedPurchaseTokensCsv: String = ""
 )
 
 @Entity(tableName = "owned_monsters")
@@ -117,7 +124,7 @@ interface GameDao {
 
 @Database(
     entities = [GameStateEntity::class, OwnedMonsterEntity::class, BagItemEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class MonQuestDatabase : RoomDatabase() {
@@ -157,6 +164,18 @@ abstract class MonQuestDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE player_state ADD COLUMN vipPassOwned INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE player_state ADD COLUMN shinyCharmOwned INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE player_state ADD COLUMN expBoosterOwned INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE player_state ADD COLUMN starterBundleClaimed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE player_state ADD COLUMN lastDailyBonusDay INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE player_state ADD COLUMN dailyStreak INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE player_state ADD COLUMN processedPurchaseTokensCsv TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): MonQuestDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -164,7 +183,7 @@ abstract class MonQuestDatabase : RoomDatabase() {
                     MonQuestDatabase::class.java,
                     "monquest_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }
@@ -243,7 +262,7 @@ class GameRepository(private val dao: GameDao) {
             listOf(
                 BagItemEntity("fangball", 12),
                 BagItemEntity("superball", 5),
-                BagItemEntity("meisterball", 1),
+                BagItemEntity("meisterball", 0), // Kein Gratis-Meisterball: kostet 10.000 Münzen!
                 BagItemEntity("trank", 6),
                 BagItemEntity("supertrank", 3),
                 BagItemEntity("hypertrank", 1),
@@ -309,7 +328,14 @@ class GameRepository(private val dao: GameDao) {
         soundEnabled = soundEnabled,
         seenSpecies = seenSpeciesCsv.split(",").filter { it.isNotBlank() }.toSet(),
         caughtSpecies = caughtSpeciesCsv.split(",").filter { it.isNotBlank() }.toSet(),
-        defeatedTrainers = defeatedTrainersCsv.split(",").filter { it.isNotBlank() }.toSet()
+        defeatedTrainers = defeatedTrainersCsv.split(",").filter { it.isNotBlank() }.toSet(),
+        vipPassOwned = vipPassOwned,
+        shinyCharmOwned = shinyCharmOwned,
+        expBoosterOwned = expBoosterOwned,
+        starterBundleClaimed = starterBundleClaimed,
+        lastDailyBonusDay = lastDailyBonusDay,
+        dailyStreak = dailyStreak,
+        processedPurchaseTokens = processedPurchaseTokensCsv.split(",").filter { it.isNotBlank() }.toSet()
     )
 
     private fun PlayerSaveState.toEntity(): GameStateEntity = GameStateEntity(
@@ -334,7 +360,14 @@ class GameRepository(private val dao: GameDao) {
         soundEnabled = soundEnabled,
         seenSpeciesCsv = seenSpecies.joinToString(","),
         caughtSpeciesCsv = caughtSpecies.joinToString(","),
-        defeatedTrainersCsv = defeatedTrainers.joinToString(",")
+        defeatedTrainersCsv = defeatedTrainers.joinToString(","),
+        vipPassOwned = vipPassOwned,
+        shinyCharmOwned = shinyCharmOwned,
+        expBoosterOwned = expBoosterOwned,
+        starterBundleClaimed = starterBundleClaimed,
+        lastDailyBonusDay = lastDailyBonusDay,
+        dailyStreak = dailyStreak,
+        processedPurchaseTokensCsv = processedPurchaseTokens.joinToString(",")
     )
 
     private fun OwnedMonsterEntity.toDomain(): MonsterInstance? {

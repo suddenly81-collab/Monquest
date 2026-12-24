@@ -1,5 +1,6 @@
 package com.example.game.ui
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -30,8 +31,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -54,6 +59,8 @@ import com.example.ui.theme.SlateInk
 @Composable
 fun MonQuestApp(viewModel: MonQuestViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val activity = LocalContext.current as? Activity
+    var bagInitialTab by remember { mutableStateOf("ALL") }
 
     if (!state.isLoaded) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -140,7 +147,10 @@ fun MonQuestApp(viewModel: MonQuestViewModel = viewModel()) {
                             )
                             NavigationBarItem(
                                 selected = state.screen == AppScreen.BAG,
-                                onClick = { viewModel.navigateTo(AppScreen.BAG) },
+                                onClick = {
+                                    bagInitialTab = "ALL"
+                                    viewModel.navigateTo(AppScreen.BAG)
+                                },
                                 icon = {
                                     Icon(
                                         if (state.screen == AppScreen.BAG) Icons.Rounded.Backpack else Icons.Outlined.Backpack,
@@ -178,6 +188,10 @@ fun MonQuestApp(viewModel: MonQuestViewModel = viewModel()) {
                                 onInteract = viewModel::interact,
                                 onTapTile = viewModel::walkTowardTile,
                                 onOpenMap = viewModel::openTownMap,
+                                onOpenShop = {
+                                    bagInitialTab = "PREMIUM"
+                                    viewModel.navigateTo(AppScreen.BAG)
+                                },
                                 onToggleSound = viewModel::toggleSound,
                                 onResetGame = viewModel::requestResetGame,
                                 modifier = Modifier.padding(innerPadding)
@@ -201,9 +215,17 @@ fun MonQuestApp(viewModel: MonQuestViewModel = viewModel()) {
                                 coins = state.save.coins,
                                 bag = state.bag,
                                 team = state.team,
+                                save = state.save,
+                                billingConnected = state.billingConnected,
+                                billingStatusText = state.billingStatusText,
+                                storePrices = state.storePrices,
+                                initialTab = bagInitialTab,
                                 onBuyItem = viewModel::buyItem,
                                 onUseItemOnMonster = viewModel::useItemOutOfBattle,
                                 onUseWorldItem = viewModel::useWorldItem,
+                                onBuyStoreProduct = { product -> viewModel.buyStoreProduct(activity, product) },
+                                onClaimDailyBonus = viewModel::claimDailyBonus,
+                                onRestorePurchases = viewModel::restoreStorePurchases,
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }
@@ -251,6 +273,10 @@ fun MonQuestApp(viewModel: MonQuestViewModel = viewModel()) {
             monsters = state.monsters,
             bag = state.bag,
             onBuyItem = viewModel::buyItem,
+            onOpenPremiumShop = {
+                bagInitialTab = "PREMIUM"
+                viewModel.navigateTo(AppScreen.BAG)
+            },
             onTravelTo = viewModel::travelTo,
             onRenameMonster = viewModel::renameMonster,
             onReleaseMonster = viewModel::releaseMonster,
