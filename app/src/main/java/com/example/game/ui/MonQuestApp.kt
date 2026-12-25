@@ -107,7 +107,8 @@ fun MonQuestApp(viewModel: MonQuestViewModel = viewModel()) {
                         onUseItem = viewModel::useBattleItem,
                         onSwitchMonster = viewModel::switchBattleMonster,
                         onRun = viewModel::attemptRun,
-                        onFinish = viewModel::finishBattle
+                        onFinish = viewModel::finishBattle,
+                        winStreak = state.winStreak
                     )
                 }
             }
@@ -187,13 +188,19 @@ fun MonQuestApp(viewModel: MonQuestViewModel = viewModel()) {
                                 onMove = { viewModel.movePlayer(it) },
                                 onInteract = viewModel::interact,
                                 onTapTile = viewModel::walkTowardTile,
+                                onStopWalk = viewModel::stopWalk,
                                 onOpenMap = viewModel::openTownMap,
                                 onOpenShop = {
                                     bagInitialTab = "PREMIUM"
                                     viewModel.navigateTo(AppScreen.BAG)
                                 },
+                                onStartTower = viewModel::startTowerBattle,
                                 onToggleSound = viewModel::toggleSound,
                                 onResetGame = viewModel::requestResetGame,
+                                hasOverlay = state.overlay != null,
+                                winStreak = state.winStreak,
+                                towerFloor = state.towerFloor,
+                                tapTargetTile = state.tapTargetTile,
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }

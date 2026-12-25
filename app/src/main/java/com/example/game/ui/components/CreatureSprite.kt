@@ -13,11 +13,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -37,27 +39,39 @@ fun CreatureSprite(
     animated: Boolean = true,
     silhouette: Boolean = false,
     hitFlash: Boolean = false,
-    isShiny: Boolean = false
+    isShiny: Boolean = false,
+    majestic: Boolean = false
 ) {
     val sp = GameCatalog.species[speciesId] ?: GameCatalog.species.getValue("wiesenhopp")
+    val isHeroic = majestic || evolved || isShiny || sp.isLegendary || speciesId in setOf(
+        "glurak", "frostphoenix", "lavaphoenix", "sturmtitan", "psychomyst", "galaxion", "seeungeheuer", "donnerdrake"
+    )
     val infiniteTransition = rememberInfiniteTransition(label = "sprite_anim_$speciesId")
     val bob by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = if (animated) 1f else 0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = if (isHeroic) 1080 else 1250, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "bob"
     )
     val flicker by infiniteTransition.animateFloat(
         initialValue = 0.88f,
-        targetValue = 1.12f,
+        targetValue = 1.16f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 460, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "flicker"
+    )
+    val auraSpin by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000)
+        ),
+        label = "aura_spin"
     )
 
     val outlineColor = if (silhouette) Color(0xFF263238) else SlateInk
@@ -81,33 +95,74 @@ fun CreatureSprite(
     ) {
         val w = size.width
         val h = size.height
-        val unit = minOf(w, h)
+        // Larger heroic proportions inside the canvas box!
+        val unit = minOf(w, h) * (if (isHeroic) 1.10f else 1.04f)
         val cx = w / 2f
-        val cy = h / 2f
+        val cy = h / 2f + minOf(w, h) * 0.02f
         val bobPx = if (animated) (bob - 0.5f) * unit * 0.055f else 0f
-        val stroke = Stroke(width = (unit * 0.036f).coerceAtLeast(2f))
+        val stroke = Stroke(width = (unit * 0.038f).coerceAtLeast(2f))
+        val auraColor = when {
+            isShiny -> Color(0xFF80DEEA)
+            sp.isLegendary -> MonGoldBright
+            else -> sp.type.color
+        }
 
-        // Ground shadow
+        // Dramatic grounded shadow
         if (!silhouette) {
             drawOval(
-                color = Color(0x44000000),
-                topLeft = Offset(cx - unit * 0.32f, h * 0.80f),
-                size = Size(unit * 0.64f, unit * 0.14f)
+                color = Color(0x5A000000),
+                topLeft = Offset(cx - unit * 0.36f, h * 0.80f),
+                size = Size(unit * 0.72f, unit * 0.16f)
             )
         }
 
-        // Evolved golden aura ring behind creature
-        if ((evolved || isShiny) && !silhouette) {
+        // Majestic elemental energy radial glow behind creature
+        if (!silhouette && !hitFlash) {
+            val glowRadius = unit * (if (isHeroic) 0.48f else 0.38f) * (0.95f + bob * 0.08f)
             drawCircle(
-                color = (if (isShiny) Color(0xFF80DEEA) else MonGoldBright).copy(alpha = 0.22f + bob * 0.10f),
-                radius = unit * 0.42f,
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        auraColor.copy(alpha = if (isHeroic) 0.40f else 0.22f),
+                        sp.accentColor.copy(alpha = if (isHeroic) 0.18f else 0.08f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy - unit * 0.02f + bobPx),
+                    radius = glowRadius
+                ),
+                radius = glowRadius,
                 center = Offset(cx, cy - unit * 0.02f + bobPx)
             )
+        }
+
+        // Rotating arcane rune ring for Legendaries / Evolved / Shiny / Majestic Alpha creatures
+        if ((evolved || isShiny || sp.isLegendary || majestic) && !silhouette && !hitFlash) {
+            val ringCenter = Offset(cx, cy - unit * 0.02f + bobPx)
+            val ringRadius = unit * 0.40f
             drawCircle(
-                color = MonGoldBright.copy(alpha = if (isShiny) 0.78f else 0.55f),
-                radius = unit * 0.37f,
-                center = Offset(cx, cy - unit * 0.02f + bobPx),
-                style = Stroke(width = unit * 0.022f)
+                color = (if (sp.isLegendary) MonGoldBright else auraColor).copy(alpha = 0.65f),
+                radius = ringRadius,
+                center = ringCenter,
+                style = Stroke(width = unit * 0.024f)
+            )
+            // Orbiting radiant energy shards
+            rotate(degrees = if (animated) auraSpin else 0f, pivot = ringCenter) {
+                val shardCount = if (sp.isLegendary) 6 else 4
+                for (i in 0 until shardCount) {
+                    val angle = i * (2.0 * PI / shardCount)
+                    val sx = ringCenter.x + (cos(angle) * ringRadius).toFloat()
+                    val sy = ringCenter.y + (sin(angle) * ringRadius).toFloat()
+                    drawSparkle(Offset(sx, sy), unit * (if (sp.isLegendary) 0.052f else 0.038f), MonGoldBright)
+                }
+            }
+        }
+
+        // Ground rune ellipse for extra imposing presence on legendaries/majestic forms
+        if ((sp.isLegendary || majestic) && !silhouette && !hitFlash) {
+            drawOval(
+                color = auraColor.copy(alpha = 0.34f),
+                topLeft = Offset(cx - unit * 0.39f, h * 0.78f),
+                size = Size(unit * 0.78f, unit * 0.17f),
+                style = Stroke(width = unit * 0.024f)
             )
         }
 
@@ -153,28 +208,39 @@ fun CreatureSprite(
                 )
             }
 
-            // Evolved crown crest
-            if (evolved && !silhouette && !hitFlash) {
+            // Majestic Royal Crown / Horn Crest for evolved & legendary monsters
+            if ((evolved || sp.isLegendary || majestic) && !silhouette && !hitFlash) {
                 val crown = Path().apply {
-                    moveTo(cx - unit * 0.14f, cy - unit * 0.30f)
-                    lineTo(cx - unit * 0.10f, cy - unit * 0.42f)
-                    lineTo(cx, cy - unit * 0.34f)
-                    lineTo(cx + unit * 0.10f, cy - unit * 0.42f)
-                    lineTo(cx + unit * 0.14f, cy - unit * 0.30f)
+                    moveTo(cx - unit * 0.16f, cy - unit * 0.30f)
+                    lineTo(cx - unit * 0.13f, cy - unit * 0.45f)
+                    lineTo(cx - unit * 0.04f, cy - unit * 0.36f)
+                    lineTo(cx, cy - unit * 0.48f)
+                    lineTo(cx + unit * 0.04f, cy - unit * 0.36f)
+                    lineTo(cx + unit * 0.13f, cy - unit * 0.45f)
+                    lineTo(cx + unit * 0.16f, cy - unit * 0.30f)
                     close()
                 }
                 drawPath(crown, MonGoldBright)
-                drawPath(crown, outlineColor, style = Stroke(width = unit * 0.022f))
+                drawPath(crown, outlineColor, style = Stroke(width = unit * 0.024f))
+                // Jewel gem in crown center
+                drawCircle(
+                    color = if (sp.isLegendary) Color(0xFFFF1744) else sp.type.color,
+                    radius = unit * 0.028f,
+                    center = Offset(cx, cy - unit * 0.355f)
+                )
             }
 
-            // Shiny sparkles
-            if (isShiny && !silhouette && !hitFlash) {
-                val spColor = Color(0xFFFFF59D)
-                val r1 = unit * 0.045f * flicker
-                val r2 = unit * 0.036f * (2f - flicker)
-                drawSparkle(Offset(cx - unit * 0.32f, cy - unit * 0.24f), r1, spColor)
-                drawSparkle(Offset(cx + unit * 0.34f, cy - unit * 0.18f), r2, Color(0xFF80DEEA))
-                drawSparkle(Offset(cx + unit * 0.26f, cy + unit * 0.24f), r1 * 0.85f, spColor)
+            // Shiny sparkles & rising elemental embers for majestic monsters
+            if ((isShiny || isHeroic) && !silhouette && !hitFlash) {
+                val spColor = if (isShiny) Color(0xFF80DEEA) else Color(0xFFFFF59D)
+                val r1 = unit * 0.050f * flicker
+                val r2 = unit * 0.040f * (2f - flicker)
+                drawSparkle(Offset(cx - unit * 0.34f, cy - unit * 0.24f), r1, spColor)
+                drawSparkle(Offset(cx + unit * 0.36f, cy - unit * 0.18f), r2, if (isShiny) Color(0xFFFFF59D) else auraColor)
+                if (isShiny || sp.isLegendary) {
+                    drawSparkle(Offset(cx + unit * 0.28f, cy + unit * 0.24f), r1 * 0.85f, MonGoldBright)
+                    drawSparkle(Offset(cx - unit * 0.30f, cy + unit * 0.18f), r2 * 0.78f, Color.White)
+                }
             }
         }
     }
@@ -214,10 +280,30 @@ private fun DrawScope.drawCuteEyes(
     eyeColor: Color = SlateInk
 ) {
     if (silhouette || hitFlash) return
-    drawCircle(eyeColor, radius, leftCenter)
-    drawCircle(eyeColor, radius, rightCenter)
-    drawCircle(Color.White, radius * 0.36f, leftCenter + Offset(-radius * 0.25f, -radius * 0.28f))
-    drawCircle(Color.White, radius * 0.36f, rightCenter + Offset(-radius * 0.25f, -radius * 0.28f))
+    val er = radius * 1.15f
+    drawCircle(Color.White, er * 1.14f, leftCenter)
+    drawCircle(Color.White, er * 1.14f, rightCenter)
+    drawCircle(eyeColor, er, leftCenter)
+    drawCircle(eyeColor, er, rightCenter)
+    drawCircle(Color(0xFF0F172A), er * 0.45f, leftCenter + Offset(0f, er * 0.06f))
+    drawCircle(Color(0xFF0F172A), er * 0.45f, rightCenter + Offset(0f, er * 0.06f))
+    drawCircle(Color.White, er * 0.34f, leftCenter + Offset(-er * 0.28f, -er * 0.28f))
+    drawCircle(Color.White, er * 0.34f, rightCenter + Offset(-er * 0.28f, -er * 0.28f))
+    val brow = (er * 0.34f).coerceAtLeast(1.6f)
+    drawLine(
+        color = SlateInk,
+        start = leftCenter + Offset(-er * 1.02f, -er * 0.90f),
+        end = leftCenter + Offset(er * 0.92f, -er * 0.56f),
+        strokeWidth = brow,
+        cap = androidx.compose.ui.graphics.StrokeCap.Round
+    )
+    drawLine(
+        color = SlateInk,
+        start = rightCenter + Offset(er * 1.02f, -er * 0.90f),
+        end = rightCenter + Offset(-er * 0.92f, -er * 0.56f),
+        strokeWidth = brow,
+        cap = androidx.compose.ui.graphics.StrokeCap.Round
+    )
 }
 
 private fun DrawScope.drawFlammfuchs(

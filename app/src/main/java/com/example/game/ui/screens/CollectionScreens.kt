@@ -263,8 +263,9 @@ fun TeamScreen(
                                     speciesId = mon.speciesId,
                                     evolved = mon.evolved,
                                     isShiny = mon.isShiny,
+                                    majestic = mon.level >= 25,
                                     animated = !mon.isFainted,
-                                    modifier = Modifier.size(72.dp)
+                                    modifier = Modifier.size(84.dp)
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -837,8 +838,9 @@ fun DexScreen(
                         CreatureSprite(
                             speciesId = selectedSp.id,
                             silhouette = !isSeen && spot == null,
+                            majestic = selectedSp.isLegendary || selectedSp.id == "glurak",
                             animated = isCaught || spot != null,
-                            modifier = Modifier.size(78.dp)
+                            modifier = Modifier.size(96.dp)
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -980,8 +982,9 @@ fun DexScreen(
                             CreatureSprite(
                                 speciesId = sp.id,
                                 silhouette = !isSeen,
+                                majestic = sp.isLegendary || sp.id == "glurak",
                                 animated = false,
-                                modifier = Modifier.size(56.dp)
+                                modifier = Modifier.size(64.dp)
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(

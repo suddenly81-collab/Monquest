@@ -340,7 +340,9 @@ data class BattleState(
     val enemyAtkStage: Int = 0,
     val enemyDefStage: Int = 0,
     val playerSleepTurns: Int = 0,
-    val enemySleepTurns: Int = 0
+    val enemySleepTurns: Int = 0,
+    val isTowerBattle: Boolean = false,
+    val towerFloor: Int = 0
 )
 
 data class PlayerSaveState(
@@ -423,7 +425,10 @@ data class GameUiState(
     val billingConnected: Boolean = false,
     val billingStatusText: String = "Google Play wird geprüft…",
     val storePrices: Map<String, String> = emptyMap(),
-    val pendingStoreInfo: StoreProductDef? = null
+    val pendingStoreInfo: StoreProductDef? = null,
+    val winStreak: Int = 0,
+    val towerFloor: Int = 1,
+    val tapTargetTile: Pair<Int, Int>? = null
 ) {
     val team: List<MonsterInstance>
         get() = monsters.filter { it.slotIndex in 0 until MAX_TEAM_SIZE }.sortedBy { it.slotIndex }

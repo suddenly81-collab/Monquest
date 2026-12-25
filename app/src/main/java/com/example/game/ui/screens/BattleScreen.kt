@@ -107,7 +107,8 @@ fun BattleScreen(
     onUseItem: (String) -> Unit,
     onSwitchMonster: (Long) -> Unit,
     onRun: () -> Unit,
-    onFinish: () -> Unit
+    onFinish: () -> Unit,
+    winStreak: Int = 0
 ) {
     val haptics = LocalHapticFeedback.current
     val playerMon = team.firstOrNull { it.uid == battle.playerUid } ?: team.firstOrNull()
@@ -173,7 +174,7 @@ fun BattleScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.57f)
+                .weight(0.59f)
         ) {
             AsyncImage(
                 model = bgRes,
@@ -242,12 +243,20 @@ fun BattleScreen(
                         }
                         HpBar(fraction = enemyMon.hpFraction, modifier = Modifier.weight(1f))
                     }
-                    if (!battle.isWild && battle.trainer != null || battle.weather != com.example.game.model.BattleWeather.CLEAR) {
+                    val enemySp = GameCatalog.species[enemyMon.speciesId]
+                    val isEnemyLegendary = enemySp?.isLegendary == true
+                    if (!battle.isWild && battle.trainer != null || battle.isTowerBattle || isEnemyLegendary || enemyMon.level >= 25 || winStreak >= 2 || battle.weather != com.example.game.model.BattleWeather.CLEAR) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (!battle.isWild && battle.trainer != null) {
+                            if (battle.isTowerBattle) {
+                                Text(
+                                    text = "TURM E${battle.towerFloor}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                                    color = MonCrimson
+                                )
+                            } else if (!battle.isWild && battle.trainer != null) {
                                 Text(
                                     text = battle.trainer.name,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
@@ -257,19 +266,32 @@ fun BattleScreen(
                                     CaptureBallIcon(modifier = Modifier.size(10.dp))
                                 }
                             }
+                            if (isEnemyLegendary) {
+                                Text(
+                                    text = "♛ LEG",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                                    color = MonAmberDeep
+                                )
+                            } else if (enemyMon.level >= 25) {
+                                Text(
+                                    text = "★ ALPHA",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                                    color = MonSapphire
+                                )
+                            }
                             com.example.game.ui.components.WeatherBadge(battle.weather)
                         }
                     }
                 }
             }
 
-            // Enemy Creature Sprite (Top-Right raised area)
+            // Enemy Creature Sprite (Top-Right raised area — BIG & MAJESTIC!)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 26.dp, bottom = 36.dp)
-                    .size(138.dp)
+                    .padding(end = 10.dp, bottom = 26.dp)
+                    .size(186.dp)
                     .offset { IntOffset(enemyLunge.value.roundToInt(), 0) }
             ) {
                 if (!battle.enemyHiddenInBall) {
@@ -277,39 +299,41 @@ fun BattleScreen(
                         speciesId = enemyMon.speciesId,
                         evolved = enemyMon.evolved,
                         isShiny = enemyMon.isShiny,
+                        majestic = enemyMon.level >= 25 || battle.isTowerBattle || battle.isArena,
                         hitFlash = battle.enemyHitFlash,
                         animated = !battle.finished || battle.caught,
                         modifier = Modifier
-                            .size(126.dp)
+                            .size(176.dp)
                             .alpha(if (enemyMon.isFainted && !battle.caught) 0.15f else 1f)
                     )
                 } else {
                     CaptureBallIcon(
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(58.dp)
                             .rotate(ballRotation.value)
-                            .scale(if (battle.caught) 1.08f else 1.0f)
+                            .scale(if (battle.caught) 1.12f else 1.0f)
                     )
                 }
             }
 
-            // Player Creature Sprite (Bottom-Left)
+            // Player Creature Sprite (Bottom-Left — BIG & MAJESTIC!)
             if (playerMon != null) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 24.dp, bottom = 12.dp)
-                        .size(146.dp)
+                        .padding(start = 6.dp, bottom = 6.dp)
+                        .size(194.dp)
                         .offset { IntOffset(playerLunge.value.roundToInt(), 0) }
                 ) {
                     CreatureSprite(
                         speciesId = playerMon.speciesId,
                         evolved = playerMon.evolved,
                         isShiny = playerMon.isShiny,
+                        majestic = playerMon.level >= 25,
                         facingRight = true,
                         hitFlash = battle.playerHitFlash,
-                        modifier = Modifier.size(134.dp)
+                        modifier = Modifier.size(184.dp)
                     )
                 }
 

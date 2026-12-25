@@ -34,8 +34,10 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Refresh
@@ -48,10 +50,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +70,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -74,6 +83,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.game.data.GameCatalog
 import com.example.game.model.BattleWeather
@@ -109,10 +121,16 @@ fun WorldScreen(
     onMove: (Direction) -> Unit,
     onInteract: () -> Unit,
     onTapTile: (Int, Int) -> Unit,
+    onStopWalk: () -> Unit,
     onOpenMap: () -> Unit,
     onOpenShop: () -> Unit,
+    onStartTower: () -> Unit,
     onToggleSound: () -> Unit,
     onResetGame: () -> Unit,
+    hasOverlay: Boolean = false,
+    winStreak: Int = 0,
+    towerFloor: Int = 1,
+    tapTargetTile: Pair<Int, Int>? = null,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -168,13 +186,23 @@ fun WorldScreen(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val tilePxRef = remember { mutableStateOf(64f) }
             val originRef = remember { mutableStateOf(Offset.Zero) }
-            val currentOnTapTile by androidx.compose.runtime.rememberUpdatedState(onTapTile)
+            val currentOnTapTile by rememberUpdatedState(onTapTile)
+            val currentHasOverlay by rememberUpdatedState(hasOverlay)
+            val density = LocalDensity.current
+            val topGuardPx = with(density) { 126.dp.toPx() }
+            val bottomGuardPx = with(density) { 210.dp.toPx() }
 
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
                         detectTapGestures { pos ->
+                            if (currentHasOverlay) return@detectTapGestures
+                            // Strictly ignore taps near the top HUD or bottom D-Pad / A-button strip
+                            // so a slightly missed button tap NEVER pulls the player downward!
+                            if (pos.y < topGuardPx || pos.y > size.height - bottomGuardPx) {
+                                return@detectTapGestures
+                            }
                             val ts = tilePxRef.value
                             val origin = originRef.value
                             if (ts > 0f) {
@@ -189,7 +217,7 @@ fun WorldScreen(
             ) {
                 val tileSize = (minOf(size.width, size.height) / 9.2f).coerceIn(58f, 128f)
                 val originX = size.width / 2f - (camX + 0.5f) * tileSize
-                val originY = size.height * 0.44f - (camY + 0.5f) * tileSize
+                val originY = size.height * 0.46f - (camY + 0.5f) * tileSize
                 tilePxRef.value = tileSize
                 originRef.value = Offset(originX, originY)
 
@@ -264,6 +292,18 @@ fun WorldScreen(
                     )
                 }
 
+                // Draw pulsing destination ring when tap-walking
+                if (tapTargetTile != null) {
+                    val (tx, ty) = tapTargetTile
+                    val pulse = sin(wavePhase * 3f) * 0.5f + 0.5f
+                    drawCircle(
+                        color = MonGoldBright.copy(alpha = 0.35f + pulse * 0.4f),
+                        radius = tileSize * (0.28f + pulse * 0.14f),
+                        center = Offset(originX + (tx + 0.5f) * tileSize, originY + (ty + 0.5f) * tileSize),
+                        style = Stroke(width = tileSize * 0.06f)
+                    )
+                }
+
                 // Draw Player Sprite
                 drawPlayerSprite(
                     px = originX + camX * tileSize,
@@ -301,24 +341,26 @@ fun WorldScreen(
                 }
             }
 
-            // Follower Lead Monster Sprite trotting right behind the player!
+            // Follower Lead Monster Sprite trotting right behind the player (bigger & majestic!)
             if (leadMonster != null && !leadMonster.isFainted) {
                 val ts = tilePxRef.value
                 val orig = originRef.value
-                val fx = orig.x + folX * ts
-                val fy = orig.y + folY * ts
-                val sizeDp = with(androidx.compose.ui.platform.LocalDensity.current) { (ts * 0.92f).toDp() }
-                val offX = with(androidx.compose.ui.platform.LocalDensity.current) { fx.toDp() }
-                val offY = with(androidx.compose.ui.platform.LocalDensity.current) { fy.toDp() }
+                val followSizePx = ts * 1.22f
+                val fx = orig.x + (folX + 0.5f) * ts - followSizePx / 2f
+                val fy = orig.y + (folY + 0.5f) * ts - followSizePx / 2f
+                val sizeDp = with(density) { followSizePx.toDp() }
+                val offX = with(density) { fx.toDp() }
+                val offY = with(density) { fy.toDp() }
                 Box(
                     modifier = Modifier
                         .padding(start = offX.coerceAtLeast(0.dp), top = offY.coerceAtLeast(0.dp))
-                        .size(sizeDp.coerceIn(32.dp, 72.dp))
+                        .size(sizeDp.coerceIn(44.dp, 94.dp))
                 ) {
                     CreatureSprite(
                         speciesId = leadMonster.speciesId,
                         evolved = leadMonster.evolved,
                         isShiny = leadMonster.isShiny,
+                        majestic = leadMonster.level >= 25,
                         facingRight = save.facing == Direction.RIGHT,
                         animated = true,
                         modifier = Modifier.fillMaxSize()
@@ -381,6 +423,21 @@ fun WorldScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
+                        onClick = onStartTower,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFD84315).copy(alpha = 0.88f))
+                            .testTag("open_tower_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = "Kampf-Turm Etage $towerFloor",
+                            tint = MonGoldBright,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(5.dp))
+                    IconButton(
                         onClick = onOpenMap,
                         modifier = Modifier
                             .clip(CircleShape)
@@ -394,7 +451,7 @@ fun WorldScreen(
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     IconButton(
                         onClick = onToggleSound,
                         modifier = Modifier
@@ -409,7 +466,7 @@ fun WorldScreen(
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     IconButton(
                         onClick = onResetGame,
                         modifier = Modifier
@@ -470,6 +527,19 @@ fun WorldScreen(
                         }
                     )
                 }
+                if (winStreak >= 1) {
+                    HudStatPill(
+                        label = "×$winStreak",
+                        icon = {
+                            Icon(
+                                Icons.Rounded.LocalFireDepartment,
+                                contentDescription = "Sieges-Serie",
+                                tint = Color(0xFFFF7043),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    )
+                }
                 if (save.repelSteps > 0) {
                     HudStatPill(
                         label = "SCHUTZ ${save.repelSteps}",
@@ -495,12 +565,14 @@ fun WorldScreen(
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 18.dp, vertical = 18.dp)
         ) {
-            // Unified smooth slideable D-Pad control (supports tap, hold, AND thumb sliding!)
+            // Rock-solid single-pointer D-Pad (never gets stuck downward!)
             VirtualDPad(
+                enabled = !hasOverlay,
                 onStep = { dir ->
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onMove(dir)
-                }
+                },
+                onRelease = onStopWalk
             )
 
             // Action Button A
@@ -544,26 +616,55 @@ fun WorldScreen(
 
 @Composable
 private fun VirtualDPad(
-    onStep: (Direction) -> Unit
+    enabled: Boolean,
+    onStep: (Direction) -> Unit,
+    onRelease: () -> Unit
 ) {
-    val currentOnStep by androidx.compose.runtime.rememberUpdatedState(onStep)
+    val currentOnStep by rememberUpdatedState(onStep)
+    val currentOnRelease by rememberUpdatedState(onRelease)
+    val currentEnabled by rememberUpdatedState(enabled)
     var activeDir by remember { mutableStateOf<Direction?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    androidx.compose.runtime.LaunchedEffect(activeDir) {
+    // Always clear stuck direction when disabled (overlay opens) or screen pauses/disposes
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            activeDir = null
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                activeDir = null
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(obs)
+            activeDir = null
+        }
+    }
+
+    LaunchedEffect(activeDir, enabled) {
+        if (!enabled) return@LaunchedEffect
         val dir = activeDir ?: return@LaunchedEffect
         currentOnStep(dir)
-        delay(200)
-        while (activeDir == dir) {
+        delay(220)
+        while (activeDir == dir && currentEnabled) {
             currentOnStep(dir)
-            delay(145)
+            delay(155)
         }
     }
 
     fun directionFromOffset(pos: Offset, width: Float, height: Float): Direction? {
-        val dx = pos.x - width / 2f
-        val dy = pos.y - height / 2f
-        val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble())
-        if (dist < minOf(width, height) * 0.11f) return null
+        val cx = width / 2f
+        val cy = height / 2f
+        val dx = pos.x - cx
+        val dy = pos.y - cy
+        val maxR = minOf(width, height) * 0.52f
+        val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        // Reject dead-center taps and out-of-ring accidental touches
+        if (dist < maxR * 0.30f || dist > maxR * 1.15f) return null
         return if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
             if (dx > 0f) Direction.RIGHT else Direction.LEFT
         } else {
@@ -574,23 +675,48 @@ private fun VirtualDPad(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(164.dp)
+            .size(168.dp)
             .clip(CircleShape)
-            .background(SlateInk.copy(alpha = 0.24f))
+            .background(SlateInk.copy(alpha = 0.28f))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
+                    var trackedId: PointerId? = null
                     while (true) {
-                        val event = awaitPointerEvent()
-                        val pressedPointer = event.changes.firstOrNull { it.pressed }
-                        if (pressedPointer != null) {
-                            activeDir = directionFromOffset(
-                                pressedPointer.position,
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        if (!currentEnabled) {
+                            trackedId = null
+                            activeDir = null
+                            continue
+                        }
+                        if (event.type == PointerEventType.Exit) {
+                            trackedId = null
+                            activeDir = null
+                            currentOnRelease()
+                            continue
+                        }
+                        val trackedChange = if (trackedId != null) {
+                            event.changes.firstOrNull { it.id == trackedId }
+                        } else {
+                            val firstDown = event.changes.firstOrNull { it.pressed && !it.previousPressed }
+                            if (firstDown != null) {
+                                trackedId = firstDown.id
+                            }
+                            firstDown
+                        }
+                        if (trackedChange == null || !trackedChange.pressed || trackedChange.isConsumed || event.type == PointerEventType.Release) {
+                            if (trackedId != null || activeDir != null) {
+                                trackedId = null
+                                activeDir = null
+                                currentOnRelease()
+                            }
+                        } else {
+                            val nextDir = directionFromOffset(
+                                trackedChange.position,
                                 size.width.toFloat(),
                                 size.height.toFloat()
                             )
-                            event.changes.forEach { it.consume() }
-                        } else {
-                            activeDir = null
+                            activeDir = nextDir
+                            trackedChange.consume()
                         }
                     }
                 }

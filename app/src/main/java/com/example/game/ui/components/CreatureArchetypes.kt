@@ -53,10 +53,32 @@ private fun DrawScope.drawArchEyes(
     color: Color = SlateInk
 ) {
     if (silhouette || hitFlash) return
-    drawCircle(color, r, left)
-    drawCircle(color, r, right)
-    drawCircle(Color.White, r * 0.36f, left + Offset(-r * 0.25f, -r * 0.26f))
-    drawCircle(Color.White, r * 0.36f, right + Offset(-r * 0.25f, -r * 0.26f))
+    val er = r * 1.18f
+    // Subtle glowing iris ring for fierce presence
+    drawCircle(Color.White, er * 1.16f, left)
+    drawCircle(Color.White, er * 1.16f, right)
+    drawCircle(color, er, left)
+    drawCircle(color, er, right)
+    drawCircle(Color(0xFF111827), er * 0.48f, left + Offset(0f, er * 0.08f))
+    drawCircle(Color(0xFF111827), er * 0.48f, right + Offset(0f, er * 0.08f))
+    drawCircle(Color.White, er * 0.34f, left + Offset(-er * 0.28f, -er * 0.28f))
+    drawCircle(Color.White, er * 0.34f, right + Offset(-er * 0.28f, -er * 0.28f))
+    // Fierce angled battle brow ridges
+    val browStroke = (er * 0.38f).coerceAtLeast(1.8f)
+    drawLine(
+        color = SlateInk,
+        start = left + Offset(-er * 1.05f, -er * 0.92f),
+        end = left + Offset(er * 0.95f, -er * 0.56f),
+        strokeWidth = browStroke,
+        cap = androidx.compose.ui.graphics.StrokeCap.Round
+    )
+    drawLine(
+        color = SlateInk,
+        start = right + Offset(er * 1.05f, -er * 0.92f),
+        end = right + Offset(-er * 0.95f, -er * 0.56f),
+        strokeWidth = browStroke,
+        cap = androidx.compose.ui.graphics.StrokeCap.Round
+    )
 }
 
 private fun DrawScope.drawArchDragon(

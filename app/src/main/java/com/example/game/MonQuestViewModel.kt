@@ -14,6 +14,7 @@ import com.example.game.model.AppScreen
 import com.example.game.model.BattleAnimEvent
 import com.example.game.model.BattleMenu
 import com.example.game.model.BattleState
+import com.example.game.model.BattleWeather
 import com.example.game.model.Direction
 import com.example.game.model.GameUiState
 import com.example.game.model.ItemCategory
@@ -418,47 +419,61 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
         return true
     }
 
+    fun stopWalk() {
+        walkJob?.cancel()
+        walkJob = null
+        if (_uiState.value.tapTargetTile != null) {
+            _uiState.update { it.copy(tapTargetTile = null) }
+        }
+    }
+
     fun walkTowardTile(targetX: Int, targetY: Int) {
         val state = _uiState.value
         if (state.screen != AppScreen.WORLD || state.overlay != null) return
+        if (targetX == state.save.mapX && targetY == state.save.mapY) return
         walkJob?.cancel()
+        _uiState.update { it.copy(tapTargetTile = targetX to targetY) }
         walkJob = viewModelScope.launch {
-            repeat(12) {
-                val cur = _uiState.value
-                if (cur.screen != AppScreen.WORLD || cur.overlay != null) return@launch
-                val dx = targetX - cur.save.mapX
-                val dy = targetY - cur.save.mapY
-                if (dx == 0 && dy == 0) return@launch
+            try {
+                repeat(8) {
+                    val cur = _uiState.value
+                    if (cur.screen != AppScreen.WORLD || cur.overlay != null) return@launch
+                    val dx = targetX - cur.save.mapX
+                    val dy = targetY - cur.save.mapY
+                    if (dx == 0 && dy == 0) return@launch
 
-                val primaryDir = if (abs(dx) >= abs(dy)) {
-                    if (dx > 0) Direction.RIGHT else Direction.LEFT
-                } else {
-                    if (dy > 0) Direction.DOWN else Direction.UP
-                }
-                val secondaryDir = if (abs(dx) >= abs(dy)) {
-                    when {
-                        dy > 0 -> Direction.DOWN
-                        dy < 0 -> Direction.UP
-                        else -> null
-                    }
-                } else {
-                    when {
-                        dx > 0 -> Direction.RIGHT
-                        dx < 0 -> Direction.LEFT
-                        else -> null
-                    }
-                }
-
-                val moved = movePlayer(primaryDir, fromTapWalk = true)
-                if (!moved) {
-                    if (secondaryDir != null && _uiState.value.screen == AppScreen.WORLD && _uiState.value.overlay == null) {
-                        val movedAlt = movePlayer(secondaryDir, fromTapWalk = true)
-                        if (!movedAlt) return@launch
+                    val primaryDir = if (abs(dx) >= abs(dy)) {
+                        if (dx > 0) Direction.RIGHT else Direction.LEFT
                     } else {
-                        return@launch
+                        if (dy > 0) Direction.DOWN else Direction.UP
                     }
+                    val secondaryDir = if (abs(dx) >= abs(dy)) {
+                        when {
+                            dy > 0 -> Direction.DOWN
+                            dy < 0 -> Direction.UP
+                            else -> null
+                        }
+                    } else {
+                        when {
+                            dx > 0 -> Direction.RIGHT
+                            dx < 0 -> Direction.LEFT
+                            else -> null
+                        }
+                    }
+
+                    val moved = movePlayer(primaryDir, fromTapWalk = true)
+                    if (!moved) {
+                        if (secondaryDir != null && _uiState.value.screen == AppScreen.WORLD && _uiState.value.overlay == null) {
+                            val movedAlt = movePlayer(secondaryDir, fromTapWalk = true)
+                            if (!movedAlt) return@launch
+                        } else {
+                            return@launch
+                        }
+                    }
+                    delay(145)
                 }
-                delay(145)
+            } finally {
+                _uiState.update { it.copy(tapTargetTile = null) }
             }
         }
     }
@@ -898,6 +913,50 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
                     } else {
                         "Ein mächtiges ${enemy.name} (Lv. $level) landet vor dir!"
                     }
+                )
+            )
+        }
+        viewModelScope.launch { repository.savePlayerState(seenSave) }
+    }
+
+    fun startTowerBattle() {
+        stopWalk()
+        val state = _uiState.value
+        if (state.screen != AppScreen.WORLD || state.overlay != null) return
+        val lead = state.leadMonster
+        if (lead == null || lead.isFainted) {
+            showToast("Heile zuerst dein Team im Heil-Zentrum!")
+            return
+        }
+        val floor = state.towerFloor.coerceAtLeast(1)
+        val bossPool = listOf(
+            "glurak", "donnerdrake", "frostphoenix", "lavaphoenix",
+            "sturmtitan", "psychomyst", "galaxion", "seeungeheuer", "nachtfuchs", "schattengeist"
+        )
+        val chosenId = bossPool[(floor - 1 + Random.nextInt(bossPool.size)) % bossPool.size]
+        val species = GameCatalog.species[chosenId] ?: GameCatalog.species.getValue("glurak")
+        val targetLevel = (lead.level + (floor / 2) + 1).coerceIn(8, 100)
+        val shinyOdds = if (state.save.shinyCharmOwned) 10 else 28
+        val shiny = Random.nextInt(shinyOdds) == 0
+        val enemy = buildWildMonster(species, targetLevel, isShiny = shiny)
+        val seenSave = state.save.copy(seenSpecies = state.save.seenSpecies + species.id)
+
+        sound.playVictory()
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.BATTLE,
+                overlay = null,
+                save = seenSave,
+                battle = BattleState(
+                    isWild = false,
+                    isArena = true,
+                    enemy = enemy,
+                    playerUid = lead.uid,
+                    menu = BattleMenu.ROOT,
+                    weather = BattleWeather.STORM,
+                    isTowerBattle = true,
+                    towerFloor = floor,
+                    message = "⚡ KAMPF-TURM • Etage $floor!\nEin majestätisches ${enemy.name} (Lv. $targetLevel) erwartet dich!"
                 )
             )
         }
@@ -1415,13 +1474,20 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
         val enemy = battle.enemy
         val activeMon = state.monsters.firstOrNull { it.uid == battle.playerUid } ?: return
 
+        val streakBonusXp = (1.0f + (state.winStreak.coerceAtMost(5) * 0.10f))
         val xpMultiplier = (if (state.save.vipPassOwned) 1.5f else 1.0f) *
-            (if (state.save.expBoosterOwned) 1.5f else 1.0f)
-        val baseXp = enemy.level * if (battle.isWild) 30 else 44
+            (if (state.save.expBoosterOwned) 1.5f else 1.0f) *
+            streakBonusXp
+        val baseXp = enemy.level * when {
+            battle.isTowerBattle -> 48
+            battle.isWild -> 30
+            else -> 44
+        }
         val xpGain = (baseXp * xpMultiplier).toInt()
         val shareXp = (xpGain * (if (state.save.expBoosterOwned) 0.50f else 0.35f)).toInt().coerceAtLeast(8)
+        // Gold reduced sharply (~80% lower) so coins are scarce & valuable!
         val coinMultiplier = if (state.save.vipPassOwned) 2.0f else 1.0f
-        val coinGain = (enemy.level * 24 * coinMultiplier).toInt()
+        val coinGain = ((enemy.level * 5).coerceAtLeast(8) * coinMultiplier).toInt()
 
         val mainEvo = BattleEngine.applyXpAndEvolution(activeMon, xpGain)
         var evolvedBanner = mainEvo.evolutionMessage
@@ -1482,42 +1548,57 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
         }
 
         var updatedSave = _uiState.value.save
-        val baseCoins = if (battle.isWild) coinGain else (battle.trainer?.rewardCoins ?: coinGain)
+        val newStreak = _uiState.value.winStreak + 1
+        val nextTowerFloor = if (battle.isTowerBattle) _uiState.value.towerFloor + 1 else _uiState.value.towerFloor
+        val baseCoins = when {
+            battle.isTowerBattle -> (battle.towerFloor * 14).coerceIn(15, 140)
+            battle.isWild -> coinGain
+            else -> (battle.trainer?.rewardCoins ?: coinGain)
+        }
         val totalCoins = if (!battle.isWild && updatedSave.vipPassOwned) baseCoins * 2 else baseCoins
         updatedSave = updatedSave.copy(coins = updatedSave.coins + totalCoins)
 
-        val endMessage = if (battle.isWild) {
-            "Sieg! Du erhältst $totalCoins Münzen."
-        } else {
-            val tr = battle.trainer
-            if (tr != null) {
-                updatedSave = updatedSave.copy(defeatedTrainers = updatedSave.defeatedTrainers + tr.id)
+        val endMessage = when {
+            battle.isTowerBattle -> {
+                sound.playVictory()
+                "⚡ Turm-Etage ${battle.towerFloor} bezwungen! +$totalCoins M • Serie ×$newStreak • Weiter zu Etage $nextTowerFloor!"
             }
-            when (tr?.id) {
-                "timo" -> updatedSave = updatedSave.copy(trainerTimoDefeated = true)
-                "rival" -> updatedSave = updatedSave.copy(rivalDefeated = true)
-                "mira" -> updatedSave = updatedSave.copy(arenaMiraDefeated = true)
-                "flora" -> updatedSave = updatedSave.copy(arenaWaldDefeated = true)
-                "kai" -> updatedSave = updatedSave.copy(arenaKaiDefeated = true)
-                "viktor" -> updatedSave = updatedSave.copy(arenaGeistDefeated = true)
-                "leon" -> updatedSave = updatedSave.copy(trainerLeonDefeated = true)
-                "sora" -> updatedSave = updatedSave.copy(arenaSoraDefeated = true)
-                "champion" -> updatedSave = updatedSave.copy(
-                    championDefeated = true,
-                    hallOfFameCount = updatedSave.hallOfFameCount + 1
-                )
-                "welten_champ" -> updatedSave = updatedSave.copy(
-                    hallOfFameCount = updatedSave.hallOfFameCount + 1
-                )
+            battle.isWild -> {
+                "Sieg! +$totalCoins Münzen • Serie ×$newStreak"
             }
-            sound.playVictory()
-            "${tr?.name}: „${tr?.defeatLine}“"
+            else -> {
+                val tr = battle.trainer
+                if (tr != null) {
+                    updatedSave = updatedSave.copy(defeatedTrainers = updatedSave.defeatedTrainers + tr.id)
+                }
+                when (tr?.id) {
+                    "timo" -> updatedSave = updatedSave.copy(trainerTimoDefeated = true)
+                    "rival" -> updatedSave = updatedSave.copy(rivalDefeated = true)
+                    "mira" -> updatedSave = updatedSave.copy(arenaMiraDefeated = true)
+                    "flora" -> updatedSave = updatedSave.copy(arenaWaldDefeated = true)
+                    "kai" -> updatedSave = updatedSave.copy(arenaKaiDefeated = true)
+                    "viktor" -> updatedSave = updatedSave.copy(arenaGeistDefeated = true)
+                    "leon" -> updatedSave = updatedSave.copy(trainerLeonDefeated = true)
+                    "sora" -> updatedSave = updatedSave.copy(arenaSoraDefeated = true)
+                    "champion" -> updatedSave = updatedSave.copy(
+                        championDefeated = true,
+                        hallOfFameCount = updatedSave.hallOfFameCount + 1
+                    )
+                    "welten_champ" -> updatedSave = updatedSave.copy(
+                        hallOfFameCount = updatedSave.hallOfFameCount + 1
+                    )
+                }
+                sound.playVictory()
+                "${tr?.name}: „${tr?.defeatLine}“"
+            }
         }
 
         repository.savePlayerState(updatedSave)
         _uiState.update {
             it.copy(
                 save = updatedSave,
+                winStreak = newStreak,
+                towerFloor = nextTowerFloor,
                 battle = it.battle?.copy(
                     isBusy = false,
                     finished = true,
@@ -1880,6 +1961,7 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
                     monsters = healed,
                     screen = AppScreen.WORLD,
                     battle = null,
+                    winStreak = 0,
                     overlay = UiOverlay.Dialog(
                         title = "Heil-Zentrum",
                         message = "Schwester Hanna hat dein Team komplett geheilt! Versuche es noch einmal."
@@ -1892,6 +1974,7 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
                 it.copy(
                     screen = AppScreen.WORLD,
                     battle = null,
+                    winStreak = if (battle.playerWon || battle.caught) it.winStreak else 0,
                     overlay = if (defeatedChampion) UiOverlay.HallOfFame else null
                 )
             }
@@ -1908,11 +1991,11 @@ class MonQuestViewModel(application: Application) : AndroidViewModel(application
         val isConsecutive = state.save.lastDailyBonusDay == today - 1L
         val newStreak = if (isConsecutive) state.save.dailyStreak + 1 else 1
         val rewardCoins = when {
-            newStreak >= 7 -> 1500
-            newStreak >= 5 -> 1000
-            newStreak >= 3 -> 650
-            newStreak == 2 -> 400
-            else -> 250
+            newStreak >= 7 -> 500
+            newStreak >= 5 -> 380
+            newStreak >= 3 -> 260
+            newStreak == 2 -> 180
+            else -> 120
         }
         val bonusCandy = if (newStreak % 5 == 0) 1 else 0
         val newBag = if (bonusCandy > 0) {
