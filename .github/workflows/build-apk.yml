@@ -30,7 +30,7 @@ jobs:
           set +o pipefail
           yes | "$MANAGER" --licenses
           set -o pipefail
-         "$MANAGER" --install 'platforms;android-36' 'platform-tools'
+          "$MANAGER" --install 'platforms;android-36' 'platform-tools'
 
       - name: Gradle einrichten
         uses: gradle/actions/setup-gradle@v5
